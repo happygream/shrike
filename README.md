@@ -216,3 +216,7 @@ not captured, and a log holds at most the scrollback length.
     ./shrike
 
 Build the package with `packaging/build-deb.sh`.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
