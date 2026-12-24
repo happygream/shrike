@@ -37,7 +37,7 @@ gi.require_version("Vte", "2.91")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo, Vte  # noqa: E402
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "shrike")
 DATA_DIR = os.path.join(GLib.get_user_data_dir(), "shrike")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.ini")
@@ -854,7 +854,8 @@ class Sidebar(Gtk.DrawingArea):
             GLib.timeout_add(1600, self.queue_draw)
         return True
 
-    def text(self, cr, x, y, string, color, bold=False, right=None):
+    def text(self, cr, x, y, string, color, bold=False, right=None, limit=None):
+        """Draws one line and returns its width. Text wider than limit is cut with an ellipsis."""
         layout = PangoCairo.create_layout(cr)
         desc = Pango.FontDescription(S.font)
         desc.set_absolute_size(11 * Pango.SCALE)
@@ -862,19 +863,25 @@ class Sidebar(Gtk.DrawingArea):
             desc.set_weight(Pango.Weight.MEDIUM)
         layout.set_font_description(desc)
         layout.set_text(string, -1)
+        if limit is not None and layout.get_pixel_size()[0] > limit:
+            layout.set_width(int(max(limit, 0) * Pango.SCALE))
+            layout.set_ellipsize(Pango.EllipsizeMode.END)
+        width = layout.get_pixel_size()[0]
         cr.set_source_rgb(*rgb(color))
-        cr.move_to(right - layout.get_pixel_size()[0] if right is not None else x, y)
+        cr.move_to(right - width if right is not None else x, y)
         PangoCairo.show_layout(cr, layout)
+        return width
 
     def heading(self, cr, y, title, value=""):
-        self.text(cr, self.PAD, y, title, S.fg, bold=True)
+        used = self.text(cr, self.PAD, y, title, S.fg, bold=True)
         if value:
-            self.text(cr, 0, y, value, S.fg, right=self.right)
+            self.text(cr, 0, y, value, S.fg, right=self.right, limit=self.right - self.PAD - used - 10)
         return y + self.ROW + 2
 
     def row(self, cr, y, name, value, highlight=False):
-        self.text(cr, self.PAD, y, name, S.accent if highlight else S.dim)
-        self.text(cr, 0, y, value, S.accent if highlight else S.fg, right=self.right)
+        used = self.text(cr, self.PAD, y, name, S.accent if highlight else S.dim)
+        self.text(cr, 0, y, value, S.accent if highlight else S.fg, right=self.right,
+                  limit=self.right - self.PAD - used - 10)
         return y + self.ROW
 
     def graph(self, cr, y, height, series, peak):
@@ -908,8 +915,8 @@ class Sidebar(Gtk.DrawingArea):
         cr.paint()
 
         y = self.heading(cr, 16, "System")
-        y = self.row(cr, y, "Host", f"{GLib.get_user_name()}@{socket.gethostname()}"[:24])
-        y = self.row(cr, y, "Kernel", os.uname().release[:22])
+        y = self.row(cr, y, "Host", f"{GLib.get_user_name()}@{socket.gethostname()}")
+        y = self.row(cr, y, "Kernel", os.uname().release)
         days, rem = divmod(s.uptime, 86400)
         up = f"{rem // 3600}h {rem % 3600 // 60:02d}m"
         y = self.row(cr, y, "Uptime", f"{days}d {up}" if days else up)
@@ -958,7 +965,7 @@ class Sidebar(Gtk.DrawingArea):
 
         y = self.heading(cr, y, "Listening", str(len(s.ports)) if s.ports else "none")
         for port, owner, is_new in s.ports[:self.MAX_PORTS]:
-            y = self.row(cr, y, str(port), owner[:18], highlight=is_new)
+            y = self.row(cr, y, str(port), owner, highlight=is_new)
         if len(s.ports) > self.MAX_PORTS:
             self.text(cr, self.PAD, y, f"and {len(s.ports) - self.MAX_PORTS} more", S.dim)
         return False
