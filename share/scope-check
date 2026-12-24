@@ -1,0 +1,191 @@
+#!/usr/bin/python3 -S
+"""Checks a command line against a shrike scope file.
+
+  scope-check SCOPE_FILE 'command line'   exit 0: nothing to flag
+                                          exit 3: flagged targets on stdout
+  scope-check --lint SCOPE_FILE           lists lines that could not be read
+  scope-check --count SCOPE_FILE          prints "<in scope> <excluded>"
+
+Scope file, one entry per line:
+  10.10.11.0/24        in scope (address, CIDR, a.b.c.d-e range, host, *.domain)
+  !10.10.11.1          excluded: never test, even inside an in-scope range
+  +8.8.8.8             not a target: never warn (resolvers, your own servers)
+
+Host names are matched by name only. Nothing is resolved, so no DNS query
+ever leaves the machine. A bare name is only recognised as a host when its
+ending looks like a top-level domain; anything written as a URL always is.
+IPv6 addresses are not checked.
+"""
+import fcntl
+import ipaddress
+import os
+import re
+import socket
+import struct
+import sys
+
+IPV4 = re.compile(r"(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(?:/(\d{1,2})|-(\d{1,3}))?(?![\w.]*\w)")
+HOST = re.compile(r"(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}")
+SPLIT = re.compile(r"[\s'\"=,;|&<>(){}\[\]`$]+")
+NOT_TLDS = frozenset("""
+    txt md log json xml html htm conf cfg ini yml yaml toml csv tsv zip gz bz xz tar tgz rar
+    pdf png jpg jpeg gif svg sh bash zsh py pyc rb pl php js ts css c h cpp rs go java jar
+    class exe dll so bin out tmp bak old orig db sql sqlite pem key crt cer csr pub asc sig
+    deb rpm iso img ovpn pcap pcapng cap nse lst list lock pid service socket desktop nmap
+    gnmap hash hashes ntds kirbi ccache docx xlsx pptx doc xls ppt odt
+""".split())
+# A bare word.word is only treated as a host name when it ends in something
+# that looks like a real top-level domain. Any two-letter ending counts.
+TLDS = frozenset("""
+    com net org edu gov mil int info biz name pro dev app io ai cloud online site tech xyz top
+    shop store blog live news media agency email group world today life digital network
+    systems solutions services company global finance bank health academy security
+    example test local localdomain lan internal intranet corp home lab htb thm invalid onion
+""".split())
+
+
+def networks(text):
+    """One entry or command-line token -> list of IPv4 networks, or None if it is not one."""
+    match = IPV4.fullmatch(text)
+    if not match:
+        return None
+    base, prefix, last = match.groups()
+    try:
+        if prefix is not None:
+            return [ipaddress.ip_network(f"{base}/{prefix}", strict=False)]
+        first = ipaddress.ip_address(base)
+        if last is not None:
+            end = ipaddress.ip_address(base.rsplit(".", 1)[0] + "." + last)
+            if end < first:
+                return None
+            return list(ipaddress.summarize_address_range(first, end))
+        return [ipaddress.ip_network(first)]
+    except ValueError:
+        return None
+
+
+class Rules:
+    def __init__(self):
+        self.nets = {"": [], "!": [], "+": []}
+        self.hosts = {"": [], "!": [], "+": []}
+        self.bad = []
+
+    @classmethod
+    def load(cls, path):
+        rules = cls()
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for number, raw in enumerate(f, 1):
+                entry = raw.split("#", 1)[0].strip()
+                if not entry:
+                    continue
+                kind = entry[0] if entry[0] in "!+" else ""
+                value = entry[len(kind):].strip().lower()
+                nets = networks(value)
+                if nets is not None:
+                    rules.nets[kind] += nets
+                elif HOST.fullmatch(value[2:] if value.startswith("*.") else value):
+                    rules.hosts[kind].append(value)
+                else:
+                    rules.bad.append((number, raw.strip()))
+        return rules
+
+    def host_in(self, kind, name):
+        for entry in self.hosts[kind]:
+            if entry.startswith("*."):
+                if name.endswith(entry[1:]):
+                    return True
+            elif name == entry:
+                return True
+        return False
+
+    def judge_net(self, net, local):
+        if any(net.subnet_of(n) for n in self.nets["+"]) or any(net.subnet_of(n) for n in local):
+            return None
+        if any(net.overlaps(n) for n in self.nets["!"]):
+            return "excluded"
+        if not self.nets[""] and not self.hosts[""]:
+            return None
+        return None if any(net.subnet_of(n) for n in self.nets[""]) else "out"
+
+    def judge_host(self, name):
+        if name == "localhost" or self.host_in("+", name):
+            return None
+        if self.host_in("!", name):
+            return "excluded"
+        if not self.nets[""] and not self.hosts[""]:
+            return None
+        return None if self.host_in("", name) else "out"
+
+
+def local_networks():
+    """Addresses that are this machine or not real targets."""
+    nets = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "0.0.0.0/8", "224.0.0.0/3")]
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        for _, name in socket.if_nameindex():
+            try:
+                packed = fcntl.ioctl(sock.fileno(), 0x8915, struct.pack("256s", name[:15].encode()))
+                nets.append(ipaddress.ip_network(socket.inet_ntoa(packed[20:24])))
+            except OSError:
+                continue
+    finally:
+        sock.close()
+    return nets
+
+
+def targets(line):
+    """Yields (shown text, IPv4 networks or None, host name or None) for each target in a command."""
+    seen = set()
+    for match in IPV4.finditer(line):
+        text = match.group(0)
+        nets = networks(text)
+        if nets and text not in seen:
+            seen.add(text)
+            yield text, nets, None
+    for token in SPLIT.split(line):
+        if not token or os.path.exists(token):
+            continue
+        name = re.sub(r"^[a-z][a-z0-9+.-]*://", "", token.lower())
+        is_url = name != token.lower()
+        name = name.split("/", 1)[0].rsplit("@", 1)[-1]
+        name = re.sub(r":\d+$", "", name).strip(".:")
+        if name in seen or IPV4.fullmatch(name) or not HOST.fullmatch(name):
+            continue
+        ending = name.rsplit(".", 1)[1]
+        if not is_url and (ending in NOT_TLDS or not (len(ending) == 2 or ending in TLDS)):
+            continue
+        seen.add(name)
+        yield name, None, name
+
+
+def main(argv):
+    if len(argv) == 3 and argv[1] in ("--lint", "--count"):
+        rules = Rules.load(argv[2])
+        if argv[1] == "--count":
+            print(len(rules.nets[""]) + len(rules.hosts[""]), len(rules.nets["!"]) + len(rules.hosts["!"]))
+        else:
+            for number, text in rules.bad:
+                print(f"{number}\t{text}")
+        return 0
+    if len(argv) != 3:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    try:
+        rules = Rules.load(argv[1])
+    except OSError:
+        return 0
+    local = local_networks()
+    flagged = []
+    for shown, nets, host in targets(argv[2]):
+        verdicts = [rules.judge_host(host)] if host else [rules.judge_net(net, local) for net in nets]
+        if "excluded" in verdicts:
+            flagged.append(("excluded", shown))
+        elif "out" in verdicts:
+            flagged.append(("out", shown))
+    for verdict, shown in flagged:
+        print(f"{verdict}\t{shown}")
+    return 3 if flagged else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

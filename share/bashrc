@@ -1,0 +1,72 @@
+# Prompt, command journal and scope check for bash sessions inside shrike.
+# Copy to ~/.config/shrike/bashrc to change it.
+[ -f ~/.bashrc ] && . ~/.bashrc
+[ -n "$SHRIKE_SHARE" ] && [ -f "$SHRIKE_SHARE/journal.sh" ] && . "$SHRIKE_SHARE/journal.sh"
+
+__sk_br=''
+__sk_last=''
+__sk_ran=''
+__sk_t0=0
+__sk_e=()
+__sk_flagged=''
+
+# Runs from PS0, after a command is entered and before it starts.
+__sk_journal() {
+  [ -n "$SHRIKE_JOURNAL" ] || return
+  local entry cmd
+  entry=$(HISTTIMEFORMAT='' builtin history 1)
+  cmd=$(printf '%s' "$entry" | sed '1s/^ *[0-9]*[* ] *//')
+  [ "$entry" = "$__sk_last" ] && cmd="(repeat of the previous command, or one kept out of history) $cmd"
+  __sk_write "$(__sk_stamp)" "pane $SHRIKE_PANE" run "$PWD" "$(__sk_addrs)" "$cmd"
+}
+
+# Runs when Enter is pressed, before the line is accepted.
+__sk_gate() {
+  local answer
+  __sk_scope_flags "$READLINE_LINE" && return
+  read -r -n 1 -p 'Run anyway? [y/N] ' answer
+  printf '\n'
+  if [ "$answer" = y ] || [ "$answer" = Y ]; then
+    __sk_write "$(__sk_stamp)" "pane $SHRIKE_PANE" scope-override "$__sk_flagged"
+  else
+    builtin history -s -- "$READLINE_LINE"
+    READLINE_LINE=''
+    READLINE_POINT=0
+  fi
+}
+
+__sk_prompt() {
+  local rc=$?
+  if [ -n "$__sk_ran" ] && [ -n "$SHRIKE_JOURNAL" ]; then
+    __sk_write "$(__sk_stamp)" "pane $SHRIKE_PANE" exit "$rc" "$((SECONDS - __sk_t0))s"
+  fi
+  __sk_ran=''
+  __sk_last=$(HISTTIMEFORMAT='' builtin history 1)
+  local a="\[\e[38;2;${SHRIKE_ACCENT:-208;242;58}m\]" d="\[\e[38;2;${SHRIKE_DIM:-90;93;98}m\]"
+  local t="\[\e[38;2;${SHRIKE_FG:-215;221;229}m\]" r='\[\e[38;2;255;59;79m\]' x='\[\e[0m\]'
+  local dirty='' tail='' c=$a
+  __sk_br=$(git symbolic-ref --short HEAD 2>/dev/null)
+  if [ -n "$__sk_br" ]; then
+    __sk_br="  $__sk_br"
+    [ -n "$(git status --porcelain 2>/dev/null | head -n1)" ] && dirty="${a}*"
+  fi
+  [ $rc -ne 0 ] && { c=$r; tail="  ${r}exit $rc"; }
+  PS1="\n${t}\w${d}\${__sk_br}${dirty}${tail}${d}  \t${x}\n${c}>${x} "
+}
+
+if declare -F __sk_write >/dev/null; then
+  # The array subscripts set __sk_ran and __sk_t0 in this shell and print nothing.
+  PS0='${__sk_e[__sk_ran=1]}${__sk_e[__sk_t0=SECONDS]}$(__sk_journal)'
+  if [ -n "$SHRIKE_SCOPE" ] && [ -x "$SHRIKE_SCOPE_CHECK" ]; then
+    # Enter becomes "check the line, then accept it".
+    for __sk_map in emacs vi-insert vi-command; do
+      bind -m "$__sk_map" -x '"\e[90~": __sk_gate'
+      bind -m "$__sk_map" '"\e[91~": accept-line'
+      bind -m "$__sk_map" '"\C-m": "\e[90~\e[91~"'
+      bind -m "$__sk_map" '"\C-j": "\e[90~\e[91~"'
+    done
+    unset __sk_map
+  fi
+fi
+PROMPT_COMMAND=__sk_prompt
+alias ls='ls --color=auto' grep='grep --color=auto'

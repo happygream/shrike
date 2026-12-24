@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 760" width="1280" height="760" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" role="img" aria-labelledby="title desc">
+<title id="title">shrike terminal</title>
+<desc id="desc">The shrike window: a system sidebar on the left, two terminal panes side by side, and a notes panel on the right.</desc>
+<rect x="0" y="0" width="1280" height="760" fill="#07080a"/>
+<rect x="0" y="36" width="1280" height="1" fill="#1c1d20"/>
+<text xml:space="preserve" x="18" y="23" fill="#d7dde5" font-size="12">recon</text>
+<rect x="8" y="34" width="58" height="2" fill="#d0f23a"/>
+<text xml:space="preserve" x="84" y="23" fill="#5a5d62" font-size="12">loot</text>
+<text xml:space="preserve" x="134" y="23" fill="#5a5d62" font-size="12">+</text>
+<text xml:space="preserve" x="1170" y="23" fill="#5a5d62" font-size="13">–</text>
+<text xml:space="preserve" x="1210" y="23" fill="#5a5d62" font-size="13">□</text>
+<text xml:space="preserve" x="1250" y="23" fill="#5a5d62" font-size="13">×</text>
+<rect x="224" y="37" width="1" height="723" fill="#1c1d20"/>
+<text xml:space="preserve" x="16" y="64" fill="#d7dde5" font-size="11" font-weight="500">System</text>
+<text xml:space="preserve" x="16" y="84" fill="#5a5d62" font-size="11">Host</text>
+<text xml:space="preserve" x="208" y="84" fill="#d7dde5" font-size="11" text-anchor="end">mike@parrot</text>
+<text xml:space="preserve" x="16" y="104" fill="#5a5d62" font-size="11">Kernel</text>
+<text xml:space="preserve" x="208" y="104" fill="#d7dde5" font-size="11" text-anchor="end">6.12.32-amd64</text>
+<text xml:space="preserve" x="16" y="124" fill="#5a5d62" font-size="11">Uptime</text>
+<text xml:space="preserve" x="208" y="124" fill="#d7dde5" font-size="11" text-anchor="end">3h 12m</text>
+<text xml:space="preserve" x="16" y="144" fill="#5a5d62" font-size="11">Load</text>
+<text xml:space="preserve" x="208" y="144" fill="#d7dde5" font-size="11" text-anchor="end">0.42 0.31 0.24</text>
+<text xml:space="preserve" x="16" y="178" fill="#d7dde5" font-size="11" font-weight="500">CPU</text>
+<text xml:space="preserve" x="208" y="178" fill="#d7dde5" font-size="11" text-anchor="end">18%</text>
+<polyline points="16,208 40,206 60,207 78,198 96,204 112,190 130,200 148,205 166,194 184,202 208,203" fill="none" stroke="#d0f23a" stroke-width="1.2"/>
+<rect x="16" y="214" width="192" height="1" fill="#1c1d20"/>
+<rect x="16.0" y="224" width="21" height="4" fill="#1c1d20"/>
+<rect x="16.0" y="224" width="6.3" height="4" fill="#d0f23a"/>
+<rect x="40.4" y="224" width="21" height="4" fill="#1c1d20"/>
+<rect x="40.4" y="224" width="2.5" height="4" fill="#d0f23a"/>
+<rect x="64.8" y="224" width="21" height="4" fill="#1c1d20"/>
+<rect x="64.8" y="224" width="11.6" height="4" fill="#d0f23a"/>
+<rect x="89.19999999999999" y="224" width="21" height="4" fill="#1c1d20"/>
+<rect x="89.19999999999999" y="224" width="4.2" height="4" fill="#d0f23a"/>
+<rect x="113.6" y="224" width="21" height="4" fill="#1c1d20"/>
+<rect x="113.6" y="224" width="1.7" height="4" fill="#d0f23a"/>
+<rect x="138.0" y="224" width="21" height="4" fill="#1c1d20"/>
+<rect x="138.0" y="224" width="7.1" height="4" fill="#d0f23a"/>
+<rect x="162.39999999999998" y="224" width="21" height="4" fill="#1c1d20"/>
+<rect x="162.39999999999998" y="224" width="3.1" height="4" fill="#d0f23a"/>
+<rect x="186.79999999999998" y="224" width="21" height="4" fill="#1c1d20"/>
+<rect x="186.79999999999998" y="224" width="4.6" height="4" fill="#d0f23a"/>
+<text xml:space="preserve" x="16" y="260" fill="#d7dde5" font-size="11" font-weight="500">Memory</text>
+<text xml:space="preserve" x="208" y="260" fill="#d7dde5" font-size="11" text-anchor="end">5.1 G of 16.0 G</text>
+<rect x="16" y="272" width="192" height="4" fill="#1c1d20"/>
+<rect x="16" y="272" width="61" height="4" fill="#d0f23a"/>
+<text xml:space="preserve" x="16" y="306" fill="#d7dde5" font-size="11" font-weight="500">Network</text>
+<text xml:space="preserve" x="16" y="326" fill="#5a5d62" font-size="11">Down</text>
+<text xml:space="preserve" x="208" y="326" fill="#d7dde5" font-size="11" text-anchor="end">1.2 M/s</text>
+<text xml:space="preserve" x="16" y="346" fill="#5a5d62" font-size="11">Up</text>
+<text xml:space="preserve" x="208" y="346" fill="#d7dde5" font-size="11" text-anchor="end">84.0 K/s</text>
+<polyline points="16,382 36,380 58,368 80,374 100,358 122,364 140,376 160,370 182,360 208,366" fill="none" stroke="#d0f23a" stroke-width="1.2"/>
+<rect x="16" y="386" width="192" height="1" fill="#1c1d20"/>
+<text xml:space="preserve" x="16" y="410" fill="#d0f23a" font-size="11">tun0</text>
+<text xml:space="preserve" x="208" y="410" fill="#d0f23a" font-size="11" text-anchor="end">10.10.14.7</text>
+<text xml:space="preserve" x="16" y="430" fill="#5a5d62" font-size="11">eth0</text>
+<text xml:space="preserve" x="208" y="430" fill="#d7dde5" font-size="11" text-anchor="end">192.168.1.23</text>
+<text xml:space="preserve" x="16" y="464" fill="#d7dde5" font-size="11" font-weight="500">Listening</text>
+<text xml:space="preserve" x="208" y="464" fill="#d7dde5" font-size="11" text-anchor="end">4</text>
+<text xml:space="preserve" x="16" y="484" fill="#5a5d62" font-size="11">22</text>
+<text xml:space="preserve" x="208" y="484" fill="#d7dde5" font-size="11" text-anchor="end">sshd</text>
+<text xml:space="preserve" x="16" y="504" fill="#d0f23a" font-size="11">4444</text>
+<text xml:space="preserve" x="208" y="504" fill="#d0f23a" font-size="11" text-anchor="end">nc</text>
+<text xml:space="preserve" x="16" y="524" fill="#5a5d62" font-size="11">5432</text>
+<text xml:space="preserve" x="208" y="524" fill="#d7dde5" font-size="11" text-anchor="end">postgres</text>
+<text xml:space="preserve" x="16" y="544" fill="#5a5d62" font-size="11">8000</text>
+<text xml:space="preserve" x="208" y="544" fill="#d7dde5" font-size="11" text-anchor="end">python3</text>
+<rect x="630" y="37" width="1" height="679" fill="#1c1d20"/>
+<rect x="992" y="37" width="1" height="723" fill="#1c1d20"/>
+<text x="242" y="78" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">~/engagements/acme</tspan><tspan fill="#5a5d62">  main</tspan><tspan fill="#d0f23a">*</tspan></text>
+<text x="242" y="98" font-size="13" xml:space="preserve"><tspan fill="#d0f23a">&gt; </tspan><tspan fill="#d7dde5">ls</tspan></text>
+<text x="242" y="118" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">notes.md  </tspan><tspan fill="#5b9dff" font-weight="700">scans</tspan><tspan fill="#d7dde5">  </tspan><tspan fill="#8fd16a" font-weight="700">sweep.sh</tspan><tspan fill="#d7dde5">  targets.txt</tspan></text>
+<text x="242" y="158" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">~/engagements/acme</tspan><tspan fill="#5a5d62">  main</tspan><tspan fill="#d0f23a">*</tspan></text>
+<text x="242" y="178" font-size="13" xml:space="preserve"><tspan fill="#d0f23a">&gt; </tspan><tspan fill="#d7dde5">nmap -sV -p- 10.10.11.42</tspan></text>
+<text xml:space="preserve" x="242" y="198" fill="#d7dde5" font-size="13">PORT     STATE SERVICE  VERSION</text>
+<text xml:space="preserve" x="242" y="218" fill="#d7dde5" font-size="13">22/tcp   open  ssh      OpenSSH 9.2p1</text>
+<text xml:space="preserve" x="242" y="238" fill="#d7dde5" font-size="13">80/tcp   open  http     nginx 1.24.0</text>
+<text xml:space="preserve" x="242" y="258" fill="#d7dde5" font-size="13">8443/tcp open  ssl/http Jetty 10.0.18</text>
+<text xml:space="preserve" x="242" y="278" fill="#d7dde5" font-size="13">Nmap done: 1 IP address (1 host up)</text>
+<text x="242" y="318" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">~/engagements/acme</tspan><tspan fill="#5a5d62">  main</tspan><tspan fill="#d0f23a">*</tspan></text>
+<text x="242" y="338" font-size="13" xml:space="preserve"><tspan fill="#d0f23a">&gt; </tspan><tspan fill="#d7dde5">curl -sI http://10.10.11.42/admin</tspan></text>
+<text xml:space="preserve" x="242" y="358" fill="#d7dde5" font-size="13">HTTP/1.1 302 Found</text>
+<text x="242" y="378" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">Location: </tspan><tspan fill="#d7dde5">http://10.10.11.42/login</tspan></text>
+<rect x="320" y="381" width="188" height="1" fill="#5a5d62"/>
+<text x="242" y="418" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">~/engagements/acme</tspan><tspan fill="#5a5d62">  main</tspan><tspan fill="#d0f23a">*</tspan></text>
+<text x="242" y="438" font-size="13" xml:space="preserve"><tspan fill="#d0f23a">&gt; </tspan><tspan fill="#d7dde5">cat creds.txt</tspan></text>
+<text xml:space="preserve" x="242" y="458" fill="#d7dde5" font-size="13">cat: creds.txt: No such file or directory</text>
+<text x="242" y="498" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">~/engagements/acme</tspan><tspan fill="#5a5d62">  main</tspan><tspan fill="#d0f23a">*</tspan><tspan fill="#ff3b4f">  exit 1</tspan></text>
+<text x="242" y="518" font-size="13" xml:space="preserve"><tspan fill="#ff3b4f">&gt; </tspan></text>
+<rect x="259" y="505" width="9" height="17" fill="#d0f23a"/>
+<text x="648" y="78" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">~/engagements/acme</tspan><tspan fill="#5a5d62">  main</tspan><tspan fill="#d0f23a">*</tspan></text>
+<text x="648" y="98" font-size="13" xml:space="preserve"><tspan fill="#d0f23a">&gt; </tspan><tspan fill="#d7dde5">nc -lvnp 4444</tspan></text>
+<text xml:space="preserve" x="648" y="118" fill="#d7dde5" font-size="13">listening on [any] 4444 ...</text>
+<text xml:space="preserve" x="648" y="138" fill="#d7dde5" font-size="13">connect to [10.10.14.7] from (UNKNOWN)</text>
+<text xml:space="preserve" x="648" y="158" fill="#d7dde5" font-size="13">[10.10.11.42] 51822</text>
+<text xml:space="preserve" x="648" y="178" fill="#d7dde5" font-size="13">$ id</text>
+<text xml:space="preserve" x="648" y="198" fill="#d7dde5" font-size="13">uid=33(www-data) gid=33(www-data)</text>
+<text xml:space="preserve" x="648" y="218" fill="#d7dde5" font-size="13">$ hostname</text>
+<text xml:space="preserve" x="648" y="238" fill="#d7dde5" font-size="13">acme-web01</text>
+<text x="648" y="258" font-size="13" xml:space="preserve"><tspan fill="#d7dde5">$ </tspan></text>
+<rect x="665" y="245" width="9" height="17" fill="none" stroke="#d0f23a"/>
+<rect x="225" y="716" width="767" height="1" fill="#1c1d20"/>
+<rect x="236.5" y="725.5" width="520" height="26" fill="none" stroke="#d0f23a"/>
+<text xml:space="preserve" x="246" y="743" fill="#d7dde5" font-size="12">8443</text>
+<text xml:space="preserve" x="776" y="743" fill="#5a5d62" font-size="12">Previous</text>
+<text xml:space="preserve" x="852" y="743" fill="#5a5d62" font-size="12">Next</text>
+<text xml:space="preserve" x="898" y="743" fill="#5a5d62" font-size="12">Close</text>
+<text xml:space="preserve" x="1010" y="64" fill="#d7dde5" font-size="12" font-weight="500">Notes</text>
+<text xml:space="preserve" x="1010" y="90" fill="#d7dde5" font-size="12">Scope</text>
+<text xml:space="preserve" x="1010" y="108" fill="#d7dde5" font-size="12">10.10.11.0/24, no DoS</text>
+<text xml:space="preserve" x="1010" y="144" fill="#d7dde5" font-size="12">Findings</text>
+<text xml:space="preserve" x="1010" y="162" fill="#d7dde5" font-size="12">- 8443 Jetty, default creds?</text>
+<text xml:space="preserve" x="1010" y="180" fill="#d7dde5" font-size="12">- /admin redirects to /login</text>
+<text xml:space="preserve" x="1010" y="216" fill="#d7dde5" font-size="12">To do</text>
+<text xml:space="preserve" x="1010" y="234" fill="#d7dde5" font-size="12">- dir brute on 80</text>
+<text xml:space="preserve" x="1010" y="252" fill="#d7dde5" font-size="12">- check cert on 8443</text>
+</svg>
