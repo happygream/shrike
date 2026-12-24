@@ -12,6 +12,18 @@ __sk_addrs() {
   printf '%s' "${out:--}"
 }
 
+# Masks credentials in a command line before it is written. Only lines that
+# could hold one are sent through the filter.
+__sk_mask() {
+  if [ -n "$SHRIKE_MASK" ] && [ -x "$SHRIKE_MASK" ]; then
+    case $1 in
+      *:*|*=*|*%*|*" -p"*|*" -w "*|*[Pp]ass*|*[Tt]oken*|*[Ss]ecret*|*[Kk]ey*|*AKIA*|*ASIA*|*gh?_*|*xox?-*|*eyJ*)
+        printf '%s' "$1" | "$SHRIKE_MASK" && return ;;
+    esac
+  fi
+  printf '%s' "$1"
+}
+
 # Appends one tab-separated line. The last field is the SHA-256 of the line
 # before it, so a line that is changed or removed later breaks the chain.
 __sk_write() {

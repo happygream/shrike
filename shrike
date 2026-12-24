@@ -14,10 +14,14 @@ import atexit
 import base64
 import fcntl
 import hashlib
+import hmac
+import importlib.machinery
+import importlib.util
 import json
 import os
 import pwd
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -37,7 +41,7 @@ gi.require_version("Vte", "2.91")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo, Vte  # noqa: E402
 
-VERSION = "1.4.1"
+VERSION = "1.5.1"
 CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "shrike")
 DATA_DIR = os.path.join(GLib.get_user_data_dir(), "shrike")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.ini")
@@ -139,6 +143,53 @@ def share_file(*parts):
 def private_dir(path):
     os.makedirs(path, mode=0o700, exist_ok=True)
     return path
+
+
+def load_masker():
+    """The mask() function from share/mask-secrets, or None if the file is missing."""
+    path = share_file("mask-secrets")
+    if not path:
+        return None
+    try:
+        loader = importlib.machinery.SourceFileLoader("shrike_mask", path)
+        spec = importlib.util.spec_from_loader("shrike_mask", loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        return module.mask
+    except Exception as exc:  # a broken filter must not stop the terminal
+        print(f"shrike: secret masking unavailable: {exc}", file=sys.stderr)
+        return None
+
+
+# Screen lockers, most specific first. loginctl is last because it reports
+# success even when nothing on the desktop is listening for it.
+DESKTOP_LOCKERS = (
+    ("mate-screensaver-command", "--lock"),
+    ("cinnamon-screensaver-command", "--lock"),
+    ("xfce4-screensaver-command", "--lock"),
+    ("gnome-screensaver-command", "--lock"),
+    ("light-locker-command", "--lock"),
+    ("xdg-screensaver", "lock"),
+    ("loginctl", "lock-session"),
+)
+
+
+def lock_desktop():
+    """Asks the desktop to lock the whole session. Returns the command that worked, or None."""
+    for command in DESKTOP_LOCKERS:
+        if not shutil.which(command[0]):
+            continue
+        try:
+            done = subprocess.run(command, capture_output=True, timeout=5, check=False)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if done.returncode == 0:
+            return command[0]
+    return None
+
+
+def lock_digest(passphrase, salt):
+    return hashlib.scrypt(passphrase.encode(), salt=salt, n=2 ** 15, r=8, p=1, maxmem=2 ** 26, dklen=32)
 
 
 def on_tmpfs(path):
@@ -469,6 +520,12 @@ class Settings:
         "logging": "yes",
         "paste_warning": "yes",
         "workspace": "default",
+        "mask_secrets": "yes",
+        "log_filter": "",
+        "idle_lock": "0",
+        "lock_desktop": "yes",
+        "lock_salt": "",
+        "lock_hash": "",
     }
 
     def __init__(self):
@@ -487,8 +544,10 @@ class Settings:
         parser = configparser.ConfigParser()
         parser["shrike"] = self.values
         os.makedirs(CONFIG_DIR, exist_ok=True)
-        with open(CONFIG_FILE, "w") as f:
+        fd = os.open(CONFIG_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
             parser.write(f)
+        os.chmod(CONFIG_FILE, 0o600)
 
     def flag(self, key):
         return self.values[key].strip().lower() in ("yes", "true", "1", "on")
@@ -555,6 +614,15 @@ paned.vertical > separator {{ margin: -4px 0; padding: 4px 0; background-repeat:
   background: none; background-image: none; border: 1px solid #ffffff; border-radius: 0; box-shadow: none;
   color: #ffffff; font-family: "{self.font}"; font-size: 12px; padding: 1px 10px; min-height: 0;
 }}
+.lock {{ background: {self.bg}; }}
+.lock-title {{ font-family: "{self.font}"; font-size: 15px; font-weight: 500; color: {self.fg}; }}
+.lock-hint {{ font-family: "{self.font}"; font-size: 12px; color: {self.dim}; }}
+.lock-error {{ font-family: "{self.font}"; font-size: 12px; color: {ALERT}; }}
+.lock entry {{
+  background: {self.bg}; color: {self.fg}; caret-color: {self.accent}; font-family: "{self.font}";
+  border: 1px solid {self.line}; border-radius: 0; box-shadow: none; min-height: 28px; min-width: 260px;
+}}
+.lock entry:focus {{ border-color: {self.accent}; }}
 .find {{ border-top: 1px solid {self.line}; padding: 6px 10px; }}
 .find entry, .notes textview, .notes textview text {{
   background: {self.bg}; color: {self.fg}; caret-color: {self.accent};
@@ -663,7 +731,7 @@ class Stats:
         self.load = ""
         self.uptime = 0
         self.ifaces = []
-        self.ports = []  # (port, owner, is_new)
+        self.ports = []  # (port, owner, is_new, exposure)
         self._cpu_prev = {}
         self._net_prev = None
         self._count = 0
@@ -763,16 +831,40 @@ class Stats:
                             pass
         return owners
 
+    @staticmethod
+    def _bind_address(field):
+        """The address part of a /proc/net/tcp local_address field, as text."""
+        raw = bytes.fromhex(field)
+        if len(raw) == 4:
+            return socket.inet_ntoa(raw[::-1])
+        words = b"".join(raw[i:i + 4][::-1] for i in range(0, 16, 4))
+        if words[:12] == b"\x00" * 10 + b"\xff\xff":
+            return socket.inet_ntoa(words[12:])
+        return socket.inet_ntop(socket.AF_INET6, words)
+
+    def _exposure(self, addresses):
+        """local, all, or the interface (or address) a port is bound to."""
+        if any(a in ("0.0.0.0", "::") for a in addresses):
+            return "all"
+        outside = sorted(a for a in addresses if not (a.startswith("127.") or a == "::1"))
+        if not outside:
+            return "local"
+        names = {addr: name for name, addr in self.ifaces}
+        return names.get(outside[0], outside[0])
+
     def _ports(self):
         listening = {}
+        bound = {}
         for path in ("/proc/net/tcp", "/proc/net/tcp6"):
             try:
                 with open(path) as f:
                     for line in f.readlines()[1:]:
                         cols = line.split()
                         if cols[3] == "0A":  # TCP_LISTEN
-                            port = int(cols[1].rsplit(":", 1)[1], 16)
+                            address, port = cols[1].rsplit(":", 1)
+                            port = int(port, 16)
                             listening.setdefault(port, (cols[9], int(cols[7])))
+                            bound.setdefault(port, set()).add(self._bind_address(address))
             except (OSError, IndexError, ValueError):
                 continue
         inodes = {inode for inode, _ in listening.values()}
@@ -797,7 +889,8 @@ class Stats:
                 except KeyError:
                     owner = str(uid)
             seen = self._port_seen[port]
-            ports.append((port, owner, bool(seen) and now - seen < self.NEW_PORT_SECONDS))
+            is_new = bool(seen) and now - seen < self.NEW_PORT_SECONDS
+            ports.append((port, owner, is_new, self._exposure(bound[port])))
         self.ports = ports
 
     def sample(self):
@@ -964,8 +1057,13 @@ class Sidebar(Gtk.DrawingArea):
         y += 14
 
         y = self.heading(cr, y, "Listening", str(len(s.ports)) if s.ports else "none")
-        for port, owner, is_new in s.ports[:self.MAX_PORTS]:
-            y = self.row(cr, y, str(port), owner, highlight=is_new)
+        for port, owner, is_new, exposure in s.ports[:self.MAX_PORTS]:
+            # Local-only ports are dim. A port reachable from the network is bright.
+            colour = S.accent if is_new else (S.dim if exposure == "local" else S.fg)
+            used = self.text(cr, self.PAD, y, f"{port} {exposure}", colour)
+            self.text(cr, 0, y, owner, S.accent if is_new else S.fg, right=self.right,
+                      limit=self.right - self.PAD - used - 10)
+            y += self.ROW
         if len(s.ports) > self.MAX_PORTS:
             self.text(cr, self.PAD, y, f"and {len(s.ports) - self.MAX_PORTS} more", S.dim)
         return False
@@ -1011,13 +1109,17 @@ class Window(Gtk.Window):
     def __init__(self, command=None, cwd=None, workspace=None):
         super().__init__(title="shrike")
         self.set_default_size(1180, 720)
-        self.set_icon_name("utilities-terminal")
+        theme = Gtk.IconTheme.get_default()
+        self.set_icon_name("shrike" if theme and theme.has_icon("shrike") else "utilities-terminal")
         self.font_scale = 1.0
         self.pane_serial = 0
         self.notes_timer = 0
         self.notes_loading = False
         self.vaults = {}
         self.closed = False
+        self.locked = False
+        self.last_activity = time.monotonic()
+        self.masker = load_masker()
         self.vpn_seen = set()
         self.vpn_dismissed = set()
         if workspace and not Workspace(workspace).exists():
@@ -1049,6 +1151,7 @@ class Window(Gtk.Window):
         add.set_can_focus(False)
         add.connect("clicked", lambda _b: self.new_tab())
         header.pack_start(add)
+        self.add_button = add
         self.workspace_button = Gtk.Button(label=self.workspace.name)
         self.workspace_button.set_tooltip_text("Workspace")
         self.workspace_button.set_can_focus(False)
@@ -1072,7 +1175,10 @@ class Window(Gtk.Window):
         body.pack_start(centre, True, True, 0)
         body.pack_start(self.notes_rule, False, False, 0)
         body.pack_start(self.build_notes(), False, False, 0)
-        self.add(body)
+        self.stack = Gtk.Stack()
+        self.stack.add_named(body, "main")
+        self.stack.add_named(self.build_lock(), "lock")
+        self.add(self.stack)
 
         self.connect("key-press-event", self.on_key)
         self.connect("delete-event", self.on_delete)
@@ -1161,6 +1267,10 @@ class Window(Gtk.Window):
         checker = share_file("scope-check")
         if checker:
             env["SHRIKE_SCOPE_CHECK"] = checker
+        env.pop("SHRIKE_MASK", None)
+        masker = share_file("mask-secrets")
+        if masker and S.flag("mask_secrets"):
+            env["SHRIKE_MASK"] = masker
         if S.flag("logging"):
             try:
                 term.workspace.create()
@@ -1274,6 +1384,7 @@ class Window(Gtk.Window):
 
     def on_commit(self, term, _text, _size):
         term.used = True
+        self.last_activity = time.monotonic()
 
     def on_contents(self, term):
         term.dirty = True
@@ -1387,23 +1498,138 @@ class Window(Gtk.Window):
                 term.workspace.create()
                 folder = private_dir(os.path.join(private_dir(term.workspace.log_dir), time.strftime("%Y-%m-%d")))
                 term.log_path = os.path.join(folder, f"{time.strftime('%H%M%S')}-pane{term.serial}.log")
-            stream = Gio.File.new_for_path(term.log_path).replace(
-                None, False, Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, None)
+            memory = Gio.MemoryOutputStream.new_resizable()
+            term.write_contents_sync(memory, Vte.WriteFlags.DEFAULT, None)
+            memory.close(None)
+            text, notes = self.filter_log(memory.steal_as_bytes().get_data().decode("utf-8", "replace"))
             header = (f"# shrike session log\n# workspace: {term.workspace.name}\n# pane: {term.serial}\n"
                       f"# opened: {term.opened}\n# saved: {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n"
-                      f"# host: {GLib.get_user_name()}@{socket.gethostname()}\n\n")
-            stream.write_all(header.encode(), None)
-            term.write_contents_sync(stream, Vte.WriteFlags.DEFAULT, None)
-            stream.close(None)
+                      f"# host: {GLib.get_user_name()}@{socket.gethostname()}\n"
+                      + "".join(f"# {note}\n" for note in notes) + "\n")
+            fd = os.open(term.log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(header + text)
             term.dirty = False
         except (GLib.Error, OSError) as exc:
             print(f"shrike: could not write session log: {exc}", file=sys.stderr)
+
+    def filter_log(self, text):
+        """Masks credentials, then runs the user's own filter if one is set.
+        Returns (text, lines for the log header)."""
+        notes = []
+        if S.flag("mask_secrets"):
+            if self.masker:
+                text = self.masker(text)
+                notes.append("secrets: masked where recognised")
+            else:
+                notes.append("secrets: NOT masked, the mask-secrets file is missing")
+        command = S.values["log_filter"].strip()
+        if command:
+            try:
+                done = subprocess.run(shlex.split(command), input=text, capture_output=True, text=True,
+                                      timeout=20, check=True)
+                text = done.stdout
+                notes.append(f"filter: {command}")
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                notes.append(f"filter FAILED and was not applied: {command} ({type(exc).__name__})")
+        return text, notes
 
     def save_logs(self):
         for term in self.all_terminals():
             self.save_log(term)
         for vault in self.vaults.values():
             vault.sync()
+        return True
+
+    # ---- lock ------------------------------------------------------------
+
+    def build_lock(self):
+        title = Gtk.Label(label="Locked")
+        title.get_style_context().add_class("lock-title")
+        self.lock_hint = Gtk.Label()
+        self.lock_hint.get_style_context().add_class("lock-hint")
+        self.lock_entry = Gtk.Entry(visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD,
+                                    placeholder_text="Passphrase", halign=Gtk.Align.CENTER)
+        self.lock_entry.connect("activate", lambda _e: self.try_unlock())
+        self.lock_error = Gtk.Label()
+        self.lock_error.get_style_context().add_class("lock-error")
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                       halign=Gtk.Align.FILL, valign=Gtk.Align.FILL)
+        page.get_style_context().add_class("lock")
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                        halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        for widget in (title, self.lock_hint, self.lock_entry, self.lock_error):
+            inner.pack_start(widget, False, False, 0)
+        page.pack_start(inner, True, True, 0)
+        return page
+
+    def lock_needs_passphrase(self):
+        return bool(S.values["lock_hash"]) or (self.workspace.encrypted and self.workspace.name in self.vaults)
+
+    def lock(self, desktop=True):
+        """Hides everything in the window and, unless told not to, locks the desktop
+        session as well. Programs in the panes keep running."""
+        if self.locked:
+            return
+        self.locked = True
+        failed = desktop and S.flag("lock_desktop") and lock_desktop() is None
+        needs = self.lock_needs_passphrase()
+        self.lock_entry.set_text("")
+        self.lock_error.set_text("")
+        self.lock_hint.set_text("Enter the passphrase to show the window." if needs else "Press Enter to show the window.")
+        self.stack.set_visible_child_name("lock")
+        self.lock_entry.set_visible(needs)
+        for widget in (self.tabs, self.add_button, self.workspace_button):
+            widget.hide()
+        self.set_title("shrike")
+        if failed:
+            self.lock_error.set_text("The desktop could not be locked from here. Only this window is hidden.")
+        if needs:
+            self.lock_entry.grab_focus()
+
+    def passphrase_unlocks(self, passphrase):
+        if S.values["lock_hash"]:
+            try:
+                salt = base64.b64decode(S.values["lock_salt"])
+                wanted = base64.b64decode(S.values["lock_hash"])
+                if hmac.compare_digest(lock_digest(passphrase, salt), wanted):
+                    return True
+            except ValueError:
+                pass
+        if self.workspace.encrypted and self.workspace.name in self.vaults:
+            try:
+                return Vault(self.workspace).unlock(passphrase)
+            except (OSError, ValueError, KeyError):
+                return False
+        return False
+
+    def try_unlock(self):
+        if self.lock_needs_passphrase():
+            passphrase = self.lock_entry.get_text()
+            self.lock_entry.set_text("")
+            if not passphrase or not self.passphrase_unlocks(passphrase):
+                self.lock_error.set_text("That passphrase is not right.")
+                return
+        self.locked = False
+        self.last_activity = time.monotonic()
+        self.stack.set_visible_child_name("main")
+        for widget in (self.tabs, self.add_button, self.workspace_button):
+            widget.show()
+        self.refresh_tabs()
+        current = self.current()
+        if current is not None:
+            current.grab_focus()
+
+    def set_lock_passphrase(self):
+        passphrase = self.ask_passphrase(
+            "Lock passphrase", "Asked for when the window is locked. It is separate from any workspace passphrase.",
+            confirm=True)
+        if passphrase is None:
+            return False
+        salt = os.urandom(16)
+        S.values["lock_salt"] = base64.b64encode(salt).decode()
+        S.values["lock_hash"] = base64.b64encode(lock_digest(passphrase, salt)).decode()
+        S.save()
         return True
 
     # ---- VPN alert -------------------------------------------------------
@@ -1800,6 +2026,31 @@ class Window(Gtk.Window):
         scrollback.set_value(S.number("scrollback"))
         logging = Gtk.Switch(active=S.flag("logging"), halign=Gtk.Align.START)
         paste_warning = Gtk.Switch(active=S.flag("paste_warning"), halign=Gtk.Align.START)
+        mask_secrets = Gtk.Switch(active=S.flag("mask_secrets"), halign=Gtk.Align.START)
+        log_filter = Gtk.Entry(text=S.values["log_filter"], width_chars=26,
+                               placeholder_text="optional command, reads stdin")
+        idle_lock = Gtk.SpinButton.new_with_range(0, 240, 1)
+        idle_lock.set_value(S.number("idle_lock"))
+        desktop_lock = Gtk.Switch(active=S.flag("lock_desktop"), halign=Gtk.Align.START)
+        lock_button = Gtk.Button(label="Change" if S.values["lock_hash"] else "Set")
+        lock_clear = Gtk.Button(label="Remove", sensitive=bool(S.values["lock_hash"]))
+
+        def on_lock_set(_button):
+            if self.set_lock_passphrase():
+                lock_button.set_label("Change")
+                lock_clear.set_sensitive(True)
+
+        def on_lock_clear(_button):
+            S.values["lock_salt"] = S.values["lock_hash"] = ""
+            S.save()
+            lock_button.set_label("Set")
+            lock_clear.set_sensitive(False)
+
+        lock_button.connect("clicked", on_lock_set)
+        lock_clear.connect("clicked", on_lock_clear)
+        lock_box = Gtk.Box(spacing=8)
+        lock_box.pack_start(lock_button, False, False, 0)
+        lock_box.pack_start(lock_clear, False, False, 0)
         rows = [
             ("Font", font),
             ("Accent colour", colours["accent"]),
@@ -1808,13 +2059,18 @@ class Window(Gtk.Window):
             ("Scrollback lines", scrollback),
             ("Save session logs", logging),
             ("Warn before risky paste", paste_warning),
+            ("Mask secrets in logs", mask_secrets),
+            ("Extra log filter", log_filter),
+            ("Lock also locks the desktop", desktop_lock),
+            ("Lock when idle (minutes, 0 = never)", idle_lock),
+            ("Lock passphrase", lock_box),
         ]
         for i, (label, widget) in enumerate(rows):
             grid.attach(Gtk.Label(label=label, xalign=0), 0, i, 1, 1)
             grid.attach(widget, 1, i, 1, 1)
         note = Gtk.Label(xalign=0, wrap=True, max_width_chars=44)
         note.set_text("Logs and the command journal are saved as plain text in the workspace folder. "
-                      "The prompt colour updates in new tabs.")
+                      "Masking and the prompt colour apply to new tabs. Ctrl+Shift+L locks the window.")
         note.get_style_context().add_class("dim-label")
         grid.attach(note, 0, len(rows), 2, 1)
         dialog.get_content_area().add(grid)
@@ -1828,6 +2084,10 @@ class Window(Gtk.Window):
             S.values["scrollback"] = str(scrollback.get_value_as_int())
             S.values["logging"] = "yes" if logging.get_active() else "no"
             S.values["paste_warning"] = "yes" if paste_warning.get_active() else "no"
+            S.values["mask_secrets"] = "yes" if mask_secrets.get_active() else "no"
+            S.values["log_filter"] = log_filter.get_text().strip()
+            S.values["idle_lock"] = str(idle_lock.get_value_as_int())
+            S.values["lock_desktop"] = "yes" if desktop_lock.get_active() else "no"
             S.save()
             self.apply_settings()
         dialog.destroy()
@@ -1892,7 +2152,7 @@ class Window(Gtk.Window):
         where = titles[active] if 0 <= active < count else ""
         if self.workspace.name != "default":
             where = f"{where} [{self.workspace.name}]"
-        self.set_title(f"{where} - shrike" if where else "shrike")
+        self.set_title("shrike" if self.locked or not where else f"{where} - shrike")
         return False
 
     def on_tab_button(self, _button, event, index):
@@ -1909,6 +2169,10 @@ class Window(Gtk.Window):
         if self.ticks % 5 == 0:
             for vault in self.vaults.values():
                 vault.sync()
+        idle_minutes = S.number("idle_lock")
+        if idle_minutes > 0 and not self.locked and time.monotonic() - self.last_activity > idle_minutes * 60:
+            # Idle here only means idle in this window, so the rest of the desktop is left alone.
+            self.lock(desktop=False)
         if self.sidebar.get_visible():
             self.sidebar.queue_draw()
         self.refresh_tabs()
@@ -2025,6 +2289,7 @@ class Window(Gtk.Window):
             ("Hide sidebar" if self.sidebar.get_visible() else "Show sidebar", self.toggle_sidebar, True),
             ("Hide notes" if self.notes_panel.get_visible() else "Show notes", self.toggle_notes, True),
             ("Open workspace folder", self.open_workspace, True),
+            ("Lock", self.lock, True),
             None,
             ("Preferences", self.preferences, True),
             ("Stop using as default terminal" if is_default() else "Use as default terminal",
@@ -2049,9 +2314,17 @@ class Window(Gtk.Window):
         shift = event.state & Gdk.ModifierType.SHIFT_MASK
         alt = event.state & Gdk.ModifierType.MOD1_MASK
         key = (Gdk.keyval_name(event.keyval) or "").lower()
+        self.last_activity = time.monotonic()
+        if self.locked:
+            if key in ("return", "kp_enter") and not self.lock_needs_passphrase():
+                self.try_unlock()
+                return True
+            return not self.lock_entry.has_focus()
         term = self.current()
         count = self.notebook.get_n_pages()
-        if key == "f11":
+        if ctrl and shift and key == "l":
+            self.lock()
+        elif key == "f11":
             gdk_window = self.get_window()
             if gdk_window and gdk_window.get_state() & Gdk.WindowState.FULLSCREEN:
                 self.unfullscreen()

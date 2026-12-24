@@ -4,6 +4,6 @@ Name=shrike
 GenericName=Terminal
 Comment=Terminal emulator with a system sidebar
 Exec=shrike
-Icon=utilities-terminal
+Icon=shrike
 Terminal=false
 Categories=System;TerminalEmulator;

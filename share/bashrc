@@ -17,7 +17,7 @@ __sk_journal() {
   entry=$(HISTTIMEFORMAT='' builtin history 1)
   cmd=$(printf '%s' "$entry" | sed '1s/^ *[0-9]*[* ] *//')
   [ "$entry" = "$__sk_last" ] && cmd="(repeat of the previous command, or one kept out of history) $cmd"
-  __sk_write "$(__sk_stamp)" "pane $SHRIKE_PANE" run "$PWD" "$(__sk_addrs)" "$cmd"
+  __sk_write "$(__sk_stamp)" "pane $SHRIKE_PANE" run "$PWD" "$(__sk_addrs)" "$(__sk_mask "$cmd")"
 }
 
 # Runs when Enter is pressed, before the line is accepted.

@@ -12,7 +12,11 @@ Parrot OS; it should run on any Debian-based desktop.
 - Sidebar with CPU, memory, network rate, interface addresses and listening
   ports with the process that owns each one. Click an address to copy it.
   VPN interfaces (tun, tap, wg, tailscale) are highlighted, and so is a port
-  for 30 seconds after it starts listening.
+  for 30 seconds after it starts listening. Each port shows where it can be
+  reached from: `local`, `all`, or the interface it is bound to.
+- Lock: Ctrl+Shift+L hides the window, with an optional passphrase and an
+  optional lock when idle
+- Credentials are masked in logs and in the journal before they are written
 - Search in scrollback
 - Ctrl+click to open links. Only web and mail links are opened, and a link
   whose text hides its real destination asks first and shows the host.
@@ -35,7 +39,7 @@ Parrot OS; it should run on any Debian-based desktop.
 
 Download the `.deb` from the Releases page, then:
 
-    sudo apt install ./shrike_1.4.1_all.deb
+    sudo apt install ./shrike_1.5.1_all.deb
 
 `apt` pulls in what it needs (Python 3, GTK 3 and VTE bindings, and
 `python3-cryptography` for encrypted workspaces). Start it from
@@ -174,6 +178,7 @@ Know the limits:
 | Ctrl+Shift+C / Ctrl+Shift+V | Copy / paste |
 | Ctrl+Shift+B | Sidebar |
 | Ctrl+Shift+N | Notes |
+| Ctrl+Shift+L | Lock |
 | Ctrl+, | Preferences |
 | Ctrl++ / Ctrl+- / Ctrl+0 | Zoom |
 | F11 | Full screen |
@@ -197,10 +202,71 @@ Preferences are in the right-click menu and are stored in
     logging = yes
     paste_warning = yes
     workspace = default
+    mask_secrets = yes
+    log_filter =
+    idle_lock = 0
+    lock_desktop = yes
 
 The prompt comes from `/usr/share/shrike/bashrc` (bash) or
 `/usr/share/shrike/zsh/.zshrc` (zsh). Both load your own rc file first. To
 change the bash prompt, copy the file to `~/.config/shrike/bashrc` and edit it.
+
+## Lock
+
+Ctrl+Shift+L, or "Lock" in the right-click menu, does two things:
+
+1. It locks the desktop session, using the desktop's own screen locker, so
+   the machine asks for your login password.
+2. It hides shrike's tabs, terminal and notes behind a blank page, so they are
+   still covered after the desktop is unlocked.
+
+Programs in the panes keep running.
+
+To bring the window back:
+
+- On an encrypted workspace, enter the workspace passphrase.
+- If a lock passphrase is set in Preferences, enter that. It works on any
+  workspace.
+- With neither, press Enter.
+
+"Lock when idle" in Preferences hides the window after that many minutes with
+no key press or click in it. That only hides shrike: it does not lock the
+desktop, because being idle in one window does not mean you have left.
+
+The desktop is locked through whichever of these is installed:
+`mate-screensaver-command`, `cinnamon-screensaver-command`,
+`xfce4-screensaver-command`, `gnome-screensaver-command`,
+`light-locker-command`, `xdg-screensaver`, then `loginctl lock-session`. If
+none of them works, the lock page says so and only the window is hidden. Turn
+"Lock also locks the desktop" off in Preferences to hide the window only.
+
+## Masking credentials
+
+With "Mask secrets in logs" on (the default), shrike replaces things that look
+like credentials with `[masked]` before they reach a session log or the
+command journal:
+
+    nxc smb 10.10.11.0/24 -u admin -p [masked]
+    psexec.py corp/admin:[masked]@10.10.11.5
+    curl -H 'Authorization: Bearer [masked]' https://acme.example
+
+It recognises `user:password@host`, options such as `--password` and `--token`,
+`NAME=value` where the name says it is a secret, `-p` for common tools
+(sshpass, hydra, nxc, evil-winrm and others), HTTP auth headers and cookies,
+LM:NT hash pairs, private key blocks and the usual AWS, GitHub, Slack and JWT
+token shapes.
+
+It only knows those shapes. A password in a format it has not seen is written
+as it is, so this lowers what a log holds and does not promise a clean one.
+The screen is not changed, only what is saved. If you need the full output on
+disk, for example hashes from a dump, turn masking off and use an encrypted
+workspace.
+
+"Extra log filter" in Preferences takes a command that reads a session log on
+standard input and writes the result to standard output. It runs after the
+built-in masking each time a log is saved, so a redaction tool of your own can
+be put in the chain. If the command fails, the log is saved without it and
+says so in its header.
 
 ## Session logs
 
@@ -216,6 +282,11 @@ not captured, and a log holds at most the scrollback length.
     ./shrike
 
 Build the package with `packaging/build-deb.sh`.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a problem. shrike makes no
+network connections and sends no telemetry.
 
 ## Licence
 

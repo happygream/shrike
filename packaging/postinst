@@ -2,4 +2,7 @@
 set -e
 if [ "$1" = "configure" ]; then
     update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /usr/bin/shrike 20
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+    fi
 fi
